@@ -23,6 +23,10 @@ function modsSummary(mods) {
   if (!mods?.length) return null
   return mods.map(m => formatModLabel(m)).join(', ')
 }
+function modsJson(mods) {
+  if (!mods?.length) return null
+  return mods.map(m => ({ id: m.id ?? null, name: m.name, group: m.groupName ?? null }))
+}
 
 const CAT_COLORS = {
   'Pizzas':    'bg-stone-100 text-stone-700 ring-stone-200',
@@ -105,7 +109,9 @@ export default function CuentaDetalle() {
       qty:        ai.quantity,
       // Los mods se guardan como texto ya formateado ("Mitad Pastor, Extra queso");
       // se reconstruyen para que no se pierdan al reabrir y volver a guardar la cuenta
-      mods:       ai.mods ? ai.mods.split(', ').filter(Boolean).map(name => ({ name })) : [],
+      mods:       Array.isArray(ai.mods_json)
+                    ? ai.mods_json.map(m => ({ id: m.id, name: m.name, groupName: m.group }))
+                    : ai.mods ? ai.mods.split(', ').filter(Boolean).map(name => ({ name })) : [],
       comboItems: comboMap[ai.product_id] ?? [],
     })))
     setLoading(false)
@@ -153,6 +159,7 @@ export default function CuentaDetalle() {
           quantity:     i.qty,
           unit_price:   i.price,
           mods:         modsSummary(i.mods),
+          mods_json:    modsJson(i.mods),
         }))
       )
     }
@@ -314,6 +321,7 @@ export default function CuentaDetalle() {
         unit_price:   i.price,
         subtotal:     i.price * i.qty,
         mods:         modsSummary(i.mods),
+        mods_json:    modsJson(i.mods),
       }))
     )
     if (itemsErr) {

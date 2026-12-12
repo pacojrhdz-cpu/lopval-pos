@@ -28,6 +28,11 @@ function modsSummary(mods) {
   if (!mods?.length) return null
   return mods.map(m => formatModLabel(m)).join(', ')
 }
+// Lo elegido con identificador: el inventario descuenta la receta de cada opción
+function modsJson(mods) {
+  if (!mods?.length) return null
+  return mods.map(m => ({ id: m.id ?? null, name: m.name, group: m.groupName ?? null }))
+}
 
 const CAT_COLORS = {
   'Pizzas':    'bg-stone-100 text-stone-700 ring-stone-200',
@@ -334,6 +339,7 @@ export default function POS() {
         unit_price:   i.price,
         subtotal:     i.price * i.qty,
         mods:         modsSummary(i.mods),
+        mods_json:    modsJson(i.mods),
       }))
     )
     if (itemsErr) {

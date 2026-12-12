@@ -5,7 +5,7 @@ import {
   ShoppingCart, LayoutDashboard, Package, BookOpen,
   Warehouse, BarChart2, ClipboardList, LogOut, Menu,
   ClipboardCheck, Scissors, MapPin, RefreshCw,
-  Users, CalendarDays, FileText, Trash2, TrendingUp
+  Users, CalendarDays, FileText, Trash2, TrendingUp, Link2
 } from 'lucide-react'
 
 const adminLinks = [
@@ -18,6 +18,7 @@ const adminLinks = [
   { to: '/admin/productos',     icon: Package,         label: 'Productos'       },
   { to: '/admin/modificadores', icon: Package,         label: 'Modificadores'   },
   { to: '/admin/recetas',       icon: BookOpen,        label: 'Recetas'         },
+  { to: '/admin/ligas-inventario', icon: Link2,        label: 'Ligas inventario' },
   { to: '/admin/inventario',    icon: Warehouse,       label: 'Inventario'      },
   { to: '/admin/requisiciones', icon: ClipboardCheck,  label: 'Requisiciones'   },
   { to: '/admin/empleados',    icon: Users,           label: 'Empleados'       },

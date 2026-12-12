@@ -22,6 +22,7 @@ import AdminAttendance   from './pages/admin/AdminAttendance'
 import Reports           from './pages/admin/Reports'
 import DeletionLog       from './pages/admin/DeletionLog'
 import HistoricalSales   from './pages/admin/HistoricalSales'
+import LigasInventario   from './pages/admin/LigasInventario'
 import AttendanceClock   from './pages/AttendanceClock'
 import KitchenDisplay    from './pages/KitchenDisplay'
 import Autofactura       from './pages/Autofactura'
@@ -111,6 +112,7 @@ function AppRoutes() {
       <Route path="/admin/productos"         element={<A><Products /></A>} />
       <Route path="/admin/modificadores"     element={<A><Modifiers /></A>} />
       <Route path="/admin/recetas"           element={<A><Recipes /></A>} />
+      <Route path="/admin/ligas-inventario"  element={<A><LigasInventario /></A>} />
       <Route path="/admin/inventario"        element={<M><Inventory /></M>} />
       <Route path="/admin/estadisticas"      element={<A><Statistics /></A>} />
       <Route path="/admin/requisiciones"     element={<M><AdminRequisitions /></M>} />
