@@ -50,10 +50,11 @@ create table if not exists public.attendance_settings (
   updated_by         uuid
 );
 
-insert into public.attendance_settings (branch_id, open_time, close_time) values
-  ('aaaaaaaa-0000-0000-0000-000000000001', '13:00', '21:00'),   -- Matilde
-  ('aaaaaaaa-0000-0000-0000-000000000003', '12:00', '21:00'),   -- Puebla
-  ('aaaaaaaa-0000-0000-0000-000000000004', '12:00', '21:00')    -- Explanada
+-- Tope 48 h mientras siga 2026; cambiar a 46 el 1 de enero de 2027 (Configuración)
+insert into public.attendance_settings (branch_id, open_time, close_time, weekly_max_hours) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '13:00', '21:00', 48),   -- Matilde
+  ('aaaaaaaa-0000-0000-0000-000000000003', '12:00', '21:00', 48),   -- Puebla
+  ('aaaaaaaa-0000-0000-0000-000000000004', '12:00', '21:00', 48)    -- Explanada
 on conflict (branch_id) do nothing;
 
 -- ─── 3. Empleados: tipo, días, horario propio y PIN cifrado ──────────
