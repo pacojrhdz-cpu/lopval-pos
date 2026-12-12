@@ -23,6 +23,8 @@ import Reports           from './pages/admin/Reports'
 import DeletionLog       from './pages/admin/DeletionLog'
 import HistoricalSales   from './pages/admin/HistoricalSales'
 import AttendanceClock   from './pages/AttendanceClock'
+import RelojChecador     from './pages/pos/RelojChecador'
+import AsistenciaPT      from './pages/admin/AsistenciaPT'
 import KitchenDisplay    from './pages/KitchenDisplay'
 import Autofactura       from './pages/Autofactura'
 
@@ -104,6 +106,7 @@ function AppRoutes() {
       <Route path="/pos/cuentas"      element={<W><Cuentas /></W>} />
       <Route path="/pos/cuenta/:id"   element={<W><CuentaDetalle /></W>} />
       <Route path="/pos/requisicion"  element={<W><Requisition /></W>} />
+      <Route path="/pos/reloj"        element={<PrivateRoute><BranchRoute><RelojChecador /></BranchRoute></PrivateRoute>} />
 
       {/* Solo Admin */}
       <Route path="/admin"                   element={<A><Dashboard /></A>} />
@@ -118,6 +121,7 @@ function AppRoutes() {
       <Route path="/admin/cuentas"            element={<A><AdminCuentas /></A>} />
       <Route path="/admin/empleados"         element={<A><AdminEmployees /></A>} />
       <Route path="/admin/asistencia"        element={<A><AdminAttendance /></A>} />
+      <Route path="/admin/asistencia-pt"     element={<M><AsistenciaPT /></M>} />
       <Route path="/admin/reportes"          element={<M><Reports /></M>} />
       <Route path="/admin/eliminados"        element={<M><DeletionLog /></M>} />
       <Route path="/admin/historicos"        element={<A><HistoricalSales /></A>} />

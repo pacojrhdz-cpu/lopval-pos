@@ -5,7 +5,7 @@ import {
   ShoppingCart, LayoutDashboard, Package, BookOpen,
   Warehouse, BarChart2, ClipboardList, LogOut, Menu,
   ClipboardCheck, Scissors, MapPin, RefreshCw,
-  Users, CalendarDays, FileText, Trash2, TrendingUp
+  Users, CalendarDays, FileText, Trash2, TrendingUp, Clock
 } from 'lucide-react'
 
 const adminLinks = [
@@ -21,7 +21,8 @@ const adminLinks = [
   { to: '/admin/inventario',    icon: Warehouse,       label: 'Inventario'      },
   { to: '/admin/requisiciones', icon: ClipboardCheck,  label: 'Requisiciones'   },
   { to: '/admin/empleados',    icon: Users,           label: 'Empleados'       },
-  { to: '/admin/asistencia',   icon: CalendarDays,    label: 'Asistencia'      },
+  { to: '/admin/asistencia-pt', icon: Clock,          label: 'Asistencia P&T'  },
+  { to: '/admin/asistencia',   icon: CalendarDays,    label: 'Asistencia (otras)' },
   { to: '/admin/reportes',     icon: FileText,        label: 'Reportes'        },
   { to: '/admin/eliminados',   icon: Trash2,          label: 'Art. Eliminados' },
 ]
@@ -30,6 +31,7 @@ const managerLinks = [
   { to: '/admin/inventario',    icon: Warehouse,      label: 'Inventario'    },
   { to: '/admin/requisiciones', icon: ClipboardCheck, label: 'Requisiciones' },
   { to: '/admin/reportes',      icon: FileText,       label: 'Reportes'      },
+  { to: '/admin/asistencia-pt', icon: Clock,          label: 'Asistencia P&T' },
 ]
 
 export default function Layout({ children }) {
@@ -95,6 +97,12 @@ export default function Layout({ children }) {
           <NavLink to="/pos/requisicion" className={navCls}>
             <ClipboardCheck className="w-4 h-4 flex-shrink-0" />
             Requisición
+          </NavLink>
+
+          {/* Reloj checador — visible para todos */}
+          <NavLink to="/pos/reloj" className={navCls}>
+            <Clock className="w-4 h-4 flex-shrink-0" />
+            Reloj checador
           </NavLink>
 
           {/* Links de encargado/gerente (no admin) */}

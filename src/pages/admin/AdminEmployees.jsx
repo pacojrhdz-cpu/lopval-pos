@@ -1,14 +1,26 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
-import { Users, Plus, Edit2, Trash2, Eye, EyeOff, X, Check } from 'lucide-react'
+import { Users, Plus, Edit2, Trash2, Eye, EyeOff, X, Check, Lock } from 'lucide-react'
 
-const EMPTY_FORM = { name: '', pin: '', position: '', weekly_salary: '', branch_id: '', active: true }
+const EMPTY_FORM = {
+  name: '', pin: '', position: '', weekly_salary: '', branch_id: '', active: true,
+  employment_type: 'completo', work_days: [], shift_start: '', shift_end: '',
+}
 
-function validate(form) {
-  if (!form.name.trim())         return 'El nombre es requerido'
-  if (!/^\d{4}$/.test(form.pin)) return 'El PIN debe ser exactamente 4 dígitos'
-  if (!form.branch_id)           return 'Selecciona una sucursal'
+const WEEK_DAYS = [[1,'Lun'],[2,'Mar'],[3,'Mié'],[4,'Jue'],[5,'Vie'],[6,'Sáb'],[7,'Dom']]
+
+// pinRequired: en sucursales Pizza & Totó el PIN se guarda cifrado; al editar se puede dejar vacío para conservarlo
+function validate(form, { isV2, pinRequired }) {
+  if (!form.name.trim())  return 'El nombre es requerido'
+  if (!form.branch_id)    return 'Selecciona una sucursal'
+  if (!isV2 || pinRequired || form.pin) {
+    if (!/^\d{4}$/.test(form.pin)) return 'El PIN debe ser exactamente 4 dígitos'
+  }
+  if (isV2 && form.employment_type === 'fin_semana' && form.work_days.length === 0)
+    return 'Elige los días que trabaja'
+  if (isV2 && (!!form.shift_start !== !!form.shift_end))
+    return 'Pon hora de entrada y de salida, o deja ambas vacías'
   return null
 }
 
@@ -25,6 +37,8 @@ export default function AdminEmployees() {
   const [showPin,   setShowPin]   = useState({})   // { [id]: true/false }
   const [deleting,  setDeleting]  = useState(null)
   const [branchFilter, setBranchFilter] = useState('all')
+  const [editEmp,      setEditEmp]      = useState(null)
+  const isV2Branch = id => !!branches.find(b => b.id === id)?.asistencia_v2
 
   useEffect(() => {
     supabase.from('branches').select('*').eq('active', true).order('name')
@@ -45,45 +59,71 @@ export default function AdminEmployees() {
   function openNew() {
     setForm({ ...EMPTY_FORM, branch_id: activeBranch?.id ?? '' })
     setEditId(null)
+    setEditEmp(null)
     setError('')
     setModal(true)
   }
 
   function openEdit(emp) {
     setForm({
-      name:          emp.name,
-      pin:           emp.pin,
-      position:      emp.position ?? '',
-      weekly_salary: emp.weekly_salary ?? '',
-      branch_id:     emp.branch_id ?? '',
-      active:        emp.active,
+      name:            emp.name,
+      pin:             emp.pin ?? '',
+      position:        emp.position ?? '',
+      weekly_salary:   emp.weekly_salary ?? '',
+      branch_id:       emp.branch_id ?? '',
+      active:          emp.active,
+      employment_type: emp.employment_type ?? 'completo',
+      work_days:       emp.work_days ?? [],
+      shift_start:     emp.shift_start?.slice(0, 5) ?? '',
+      shift_end:       emp.shift_end?.slice(0, 5) ?? '',
     })
     setEditId(emp.id)
+    setEditEmp(emp)
     setError('')
     setModal(true)
   }
 
   async function handleSave() {
-    const err = validate(form)
+    const isV2 = isV2Branch(form.branch_id)
+    const pinRequired = !editId || !editEmp?.pin_hash || editEmp?.branch_id !== form.branch_id
+    const err = validate(form, { isV2, pinRequired })
     if (err) { setError(err); return }
     setSaving(true)
     setError('')
 
     const payload = {
       name:          form.name.trim(),
-      pin:           form.pin,
       position:      form.position.trim() || null,
       weekly_salary: parseFloat(form.weekly_salary) || 0,
       branch_id:     form.branch_id,
       active:        form.active,
     }
+    if (isV2) {
+      // Pizza & Totó: el PIN se guarda cifrado con la función asistencia_set_pin
+      payload.employment_type = form.employment_type
+      payload.work_days       = form.work_days.length ? [...form.work_days].sort() : null
+      payload.shift_start     = form.shift_start || null
+      payload.shift_end       = form.shift_end || null
+    } else {
+      payload.pin = form.pin
+    }
 
+    let empId = editId
     if (editId) {
       const { error: e } = await supabase.from('employees').update(payload).eq('id', editId)
       if (e) { setError(e.message.includes('unique') ? 'Ese PIN ya está en uso' : e.message); setSaving(false); return }
     } else {
-      const { error: e } = await supabase.from('employees').insert(payload)
+      const { data, error: e } = await supabase.from('employees').insert(payload).select('id').single()
       if (e) { setError(e.message.includes('unique') ? 'Ese PIN ya está en uso' : e.message); setSaving(false); return }
+      empId = data.id
+    }
+
+    if (isV2 && form.pin) {
+      const { error: e } = await supabase.rpc('asistencia_set_pin', { p_employee: empId, p_pin: form.pin })
+      if (e) {
+        setError(`Empleado guardado, pero el PIN no: ${e.message}`)
+        setSaving(false); setEditId(empId); fetchAll(); return
+      }
     }
 
     setSaving(false)
@@ -165,13 +205,19 @@ export default function AdminEmployees() {
                   <td className="px-4 py-3 text-gray-600">{emp.branches?.name ?? '—'}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-gray-700">
-                        {showPin[emp.id] ? emp.pin : '••••'}
-                      </span>
-                      <button onClick={() => toggleShowPin(emp.id)}
-                        className="text-gray-400 hover:text-gray-700">
-                        {showPin[emp.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
+                      {emp.pin_hash ? (
+                        <span className="flex items-center gap-1 text-xs text-gray-500" title="Cifrado: no se puede ver, solo cambiar">
+                          <Lock className="w-3.5 h-3.5" /> Cifrado
+                        </span>
+                      ) : (<>
+                        <span className="font-mono text-gray-700">
+                          {showPin[emp.id] ? emp.pin : '••••'}
+                        </span>
+                        <button onClick={() => toggleShowPin(emp.id)}
+                          className="text-gray-400 hover:text-gray-700">
+                          {showPin[emp.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </>)}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-gray-700 font-medium">
@@ -209,7 +255,7 @@ export default function AdminEmployees() {
       {/* Modal: Nuevo / Editar */}
       {modal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-gray-800">{editId ? 'Editar empleado' : 'Nuevo empleado'}</h2>
               <button onClick={() => setModal(false)}><X className="w-5 h-5 text-gray-400 hover:text-gray-700" /></button>
@@ -225,7 +271,10 @@ export default function AdminEmployees() {
                   placeholder="Ej: Juan López García" />
               </div>
               <div>
-                <label className="block text-xs text-gray-500 mb-1">PIN (4 dígitos) *</label>
+                <label className="block text-xs text-gray-500 mb-1">
+                  {isV2Branch(form.branch_id) && editEmp?.pin_hash && editEmp?.branch_id === form.branch_id
+                    ? 'Nuevo PIN (vacío = no cambiar)' : 'PIN (4 dígitos) *'}
+                </label>
                 <input value={form.pin} onChange={e => setForm(f => ({...f, pin: e.target.value.replace(/\D/,'').slice(0,4)}))}
                   maxLength={4} inputMode="numeric"
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-gray-400"
@@ -252,6 +301,51 @@ export default function AdminEmployees() {
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-400"
                   placeholder="0.00" />
               </div>
+              {isV2Branch(form.branch_id) && (
+                <div className="col-span-2 border-t pt-3 space-y-3">
+                  <p className="text-xs font-semibold text-gray-600">Asistencia (Pizza & Totó)</p>
+                  <div className="flex gap-2">
+                    {[['completo','Tiempo completo'],['fin_semana','Fin de semana']].map(([v, l]) => (
+                      <button key={v} type="button"
+                        onClick={() => setForm(f => ({ ...f, employment_type: v,
+                          work_days: v === 'fin_semana' && f.work_days.length === 0 ? [6, 7] : f.work_days }))}
+                        className={`flex-1 py-2 rounded-lg text-xs font-medium border ${form.employment_type === v ? 'bg-gray-900 text-white border-gray-900' : 'border-gray-200 text-gray-600'}`}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-500 mb-1">
+                      Días que trabaja {form.employment_type === 'completo' && '(vacío = cualquier día)'}
+                    </label>
+                    <div className="flex gap-1">
+                      {WEEK_DAYS.map(([n, l]) => {
+                        const on = form.work_days.includes(n)
+                        return (
+                          <button key={n} type="button"
+                            onClick={() => setForm(f => ({ ...f, work_days: on ? f.work_days.filter(d => d !== n) : [...f.work_days, n] }))}
+                            className={`flex-1 py-1.5 rounded-md text-xs font-medium border ${on ? 'bg-gray-900 text-white border-gray-900' : 'border-gray-200 text-gray-500'}`}>
+                            {l}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-gray-500 mb-1">Entrada propia</label>
+                      <input type="time" value={form.shift_start} onChange={e => setForm(f => ({ ...f, shift_start: e.target.value }))}
+                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-500 mb-1">Salida propia</label>
+                      <input type="time" value={form.shift_end} onChange={e => setForm(f => ({ ...f, shift_end: e.target.value }))}
+                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm" />
+                    </div>
+                    <p className="col-span-2 text-xs text-gray-400 -mt-1">Vacío = usa el horario de la sucursal.</p>
+                  </div>
+                </div>
+              )}
               <div className="col-span-2 flex items-center gap-2">
                 <input type="checkbox" id="active" checked={form.active}
                   onChange={e => setForm(f => ({...f, active: e.target.checked}))}
