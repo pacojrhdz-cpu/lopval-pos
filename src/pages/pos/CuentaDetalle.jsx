@@ -9,6 +9,7 @@ import {
   AlertTriangle, Printer, ChefHat, Scissors
 } from 'lucide-react'
 import { printTicket } from '../../utils/thermalPrinter'
+import { loadPackagingIds, deductPackaging } from '../../utils/packaging'
 
 // ─── Helpers para mods ──────────────────────────────────────────
 function formatModLabel(m) {
@@ -53,6 +54,9 @@ export default function CuentaDetalle() {
   const [sendingCmd,     setSendingCmd]     = useState(false)
   const [cmdSent,        setCmdSent]        = useState(false)
   const [pendingProduct, setPendingProduct] = useState(null)
+  const [packagingIds,   setPackagingIds]   = useState({})
+
+  useEffect(() => { loadPackagingIds().then(setPackagingIds) }, [])
 
   useEffect(() => { fetchAll() }, [id])
 
@@ -99,8 +103,10 @@ export default function CuentaDetalle() {
       name:       ai.product_name,
       price:      Number(ai.unit_price),
       qty:        ai.quantity,
-      mods:       [],
-      comboItems: [],
+      // Los mods se guardan como texto ya formateado ("Mitad Pastor, Extra queso");
+      // se reconstruyen para que no se pierdan al reabrir y volver a guardar la cuenta
+      mods:       ai.mods ? ai.mods.split(', ').filter(Boolean).map(name => ({ name })) : [],
+      comboItems: comboMap[ai.product_id] ?? [],
     })))
     setLoading(false)
   }
@@ -261,10 +267,25 @@ export default function CuentaDetalle() {
       .limit(1)
       .maybeSingle()
 
+    // Si quien cobra no tiene caja abierta (p. ej. mesero), usar la caja abierta de la sucursal
+    // para que la venta entre al corte igual que las del mostrador
+    let registerId = openReg?.id ?? null
+    if (!registerId && activeBranch?.id) {
+      const { data: branchReg } = await supabase
+        .from('cash_registers')
+        .select('id')
+        .eq('branch_id', activeBranch.id)
+        .eq('status', 'open')
+        .order('opening_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      registerId = branchReg?.id ?? null
+    }
+
     const { data: sale, error } = await supabase.from('sales').insert({
       cashier_id:       user?.id,
       cashier_name:     profile?.name ?? 'Cajero',
-      cash_register_id: openReg?.id ?? null,
+      cash_register_id: registerId,
       branch_id:        activeBranch?.id   ?? null,
       branch_name:      activeBranch?.name ?? null,
       subtotal,
@@ -276,6 +297,10 @@ export default function CuentaDetalle() {
       cash_received:   paymentMethod === 'efectivo' ? cashReceived : null,
       change_given:    paymentMethod === 'efectivo' ? changeGiven  : null,
       payments:        payments ?? null,
+      origin:          'cuenta',
+      table_name:      account?.table_name ?? null,
+      customer_name:   account?.table_name ?? null,
+      takeout:         false,
       status:          'completed',
     }).select().single()
     if (error) throw error
@@ -291,7 +316,22 @@ export default function CuentaDetalle() {
         mods:         modsSummary(i.mods),
       }))
     )
-    if (itemsErr) console.error('[sale_items]', itemsErr.message)
+    if (itemsErr) {
+      console.error('[sale_items]', itemsErr.message)
+      alert(`La cuenta se cobró, pero los productos no se guardaron en la venta: ${itemsErr.message}\nAvisa al administrador (folio #${sale.id.slice(0, 6).toUpperCase()}).`)
+    }
+
+    // Empaques (en mesa: plato de cartón), igual que en el mostrador
+    try {
+      const catById = Object.fromEntries(products.map(p => [p.id, p.categories?.name]))
+      await deductPackaging({
+        branchId: activeBranch?.id, ids: packagingIds, items: cart,
+        categoryOf: i => catById[i.product_id], takeout: false, saleId: sale.id,
+      })
+    } catch (pkgErr) {
+      console.warn('Error descontando empaque:', pkgErr)
+    }
+
     await supabase.from('accounts').update({
       status: 'closed', closed_at: new Date().toISOString(), sale_id: sale.id,
     }).eq('id', id)
@@ -958,7 +998,7 @@ function openCuentaTicket(sale) {
   const METHOD = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', plataforma: sale.platform_name ?? 'Plataforma', mixto: 'Mixto' }
 
   const itemRows = (sale.items ?? []).map(i => {
-    const mods = i.mods?.length ? `<div class="mod">+ ${i.mods.map(m => m.name).join(', ')}</div>` : ''
+    const mods = i.mods?.length ? i.mods.map(m => `<div class="mod">+ ${formatModLabel(m)}</div>`).join('') : ''
     return `<div class="item">
       <div class="item-row"><span>${i.name} x${i.qty}</span><span>${fmt((i.price ?? 0) * (i.qty ?? 1))}</span></div>
       ${mods}

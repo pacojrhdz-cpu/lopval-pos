@@ -12,6 +12,7 @@ import {
 import InvoiceModal from '../../components/pos/InvoiceModal'
 import GastosTips from './GastosTips'
 import { printTicket, printComanda } from '../../utils/thermalPrinter'
+import { loadPackagingIds, deductPackaging } from '../../utils/packaging'
 
 // ─── Helpers para mods ──────────────────────────────────────────
 // Devuelve "Mitad Pastor", "P1: Mitad Pastor", etc.  según groupName
@@ -143,35 +144,8 @@ export default function POS() {
   }, [activeBranch])
 
   // Carga IDs de ingredientes de empaque pizza (plato / caja)
-  useEffect(() => {
-    supabase.from('ingredients')
-      .select('id, name')
-      .in('name', ['Plato cartón No. 7', 'Caja pizza 14"', 'Plato individual pizza'])
-      .then(({ data }) => {
-        const ids = {}
-        for (const ing of data ?? []) ids[ing.name] = ing.id
-        setPackagingIds(ids)
-      })
-  }, [])
+  useEffect(() => { loadPackagingIds().then(setPackagingIds) }, [])
 
-  // Cuenta pizzas grandes e individuales en el carrito para descontar empaque
-  function countPizzaPackaging(cartItems) {
-    let large = 0, individual = 0
-    for (const item of cartItems) {
-      const cat  = item.categories?.name ?? ''
-      const name = item.name ?? ''
-      if (cat === 'Pizzas') {
-        if (/individual/i.test(name)) individual += item.qty
-        else                          large      += item.qty
-      } else if (cat === 'Paquetes') {
-        // Familiar 2 y Promoción llevan 2 pizzas; el resto 1
-        if (/familiar\s*2|promoci[oó]n/i.test(name)) large += 2 * item.qty
-        else if (/familiar|paquete pizza/i.test(name)) large += 1 * item.qty
-        // Paquete Pasta: sin pizza grande
-      }
-    }
-    return { large, individual }
-  }
 
   const filtered = products.filter(p => {
     const matchCat    = selCat === 'Todos' || p.categories?.name === selCat
@@ -345,6 +319,7 @@ export default function POS() {
       payments:         payments ?? null,
       customer_name:    customerName || null,
       takeout:          takeout,
+      origin:           'mostrador',
       status:           'completed',
     }).select().single()
 
@@ -361,31 +336,17 @@ export default function POS() {
         mods:         modsSummary(i.mods),
       }))
     )
-    if (itemsErr) console.error('[sale_items]', itemsErr.message)
+    if (itemsErr) {
+      console.error('[sale_items]', itemsErr.message)
+      alert(`La venta se cobró, pero los productos no se guardaron: ${itemsErr.message}\nAvisa al administrador (folio #${sale.id.slice(0, 6).toUpperCase()}).`)
+    }
 
     // Descontar empaques de pizza del inventario
     try {
-      const branchId = activeBranch?.id
-      if (branchId && Object.keys(packagingIds).length > 0) {
-        const { large, individual } = countPizzaPackaging(cart)
-        const largeKey = takeout ? 'Caja pizza 14"' : 'Plato cartón No. 7'
-        const indKey   = 'Plato individual pizza'
-
-        if (large > 0 && packagingIds[largeKey]) {
-          await supabase.rpc('update_stock', {
-            p_branch_id:     branchId,
-            p_ingredient_id: packagingIds[largeKey],
-            p_delta:         -large,
-          })
-        }
-        if (individual > 0 && packagingIds[indKey]) {
-          await supabase.rpc('update_stock', {
-            p_branch_id:     branchId,
-            p_ingredient_id: packagingIds[indKey],
-            p_delta:         -individual,
-          })
-        }
-      }
+      await deductPackaging({
+        branchId: activeBranch?.id, ids: packagingIds, items: cart,
+        categoryOf: i => i.categories?.name, takeout, saleId: sale.id,
+      })
     } catch (pkgErr) {
       console.warn('Error descontando empaque:', pkgErr)
     }

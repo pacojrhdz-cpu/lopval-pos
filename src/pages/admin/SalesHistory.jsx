@@ -35,6 +35,7 @@ export default function SalesHistory() {
   const [search,       setSearch]      = useState('')
   const [filter,       setFilter]      = useState('all')
   const [statusFilter, setStatusFilter]= useState('completed')
+  const [originFilter, setOriginFilter]= useState('all')   // all | mostrador | cuenta
   const [dateFrom,     setDateFrom]    = useState(() => {
     const d = new Date(); d.setDate(d.getDate() - 7)
     return d.toISOString().split('T')[0]
@@ -54,7 +55,7 @@ export default function SalesHistory() {
     supabase.from('branches').select('*').eq('active', true).order('name').then(({ data }) => setBranches(data ?? []))
   }, [])
 
-  useEffect(() => { fetchSales() }, [dateFrom, dateTo, statusFilter, branchFilter])
+  useEffect(() => { fetchSales() }, [dateFrom, dateTo, statusFilter, branchFilter, originFilter])
 
   async function fetchSales() {
     setLoading(true)
@@ -68,6 +69,7 @@ export default function SalesHistory() {
 
     if (statusFilter !== 'all') q = q.eq('status', statusFilter)
     if (branchFilter !== 'all') q = q.eq('branch_id', branchFilter)
+    if (originFilter !== 'all') q = q.eq('origin', originFilter)
     q = q.limit(5000)
     const { data } = await q
     setSales(data ?? [])
@@ -293,6 +295,13 @@ export default function SalesHistory() {
           ))}
         </div>
 
+        <select value={originFilter} onChange={e => setOriginFilter(e.target.value)}
+          className="border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-400 bg-white">
+          <option value="all">Mostrador y Cuentas</option>
+          <option value="mostrador">Solo mostrador</option>
+          <option value="cuenta">Solo cuentas</option>
+        </select>
+
         <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)}
           className="border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-400 bg-white">
           <option value="all">Todas las sucursales</option>
@@ -407,7 +416,19 @@ export default function SalesHistory() {
                       <>
                         <tr key={sale.id} className={`hover:bg-gray-50 transition-colors ${isCancelled ? 'opacity-60' : ''}`}>
                           <td className="px-4 py-3 text-gray-600">{fmtDateTime(sale.created_at)}</td>
-                          <td className={`px-4 py-3 font-medium ${isCancelled ? 'line-through text-gray-400' : 'text-gray-800'}`}>{sale.cashier_name}</td>
+                          <td className={`px-4 py-3 font-medium ${isCancelled ? 'line-through text-gray-400' : 'text-gray-800'}`}>
+                            {sale.cashier_name}
+                            {sale.origin === 'cuenta' && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 text-[10px] font-semibold align-middle">
+                                {sale.table_name ? `Cuenta · ${sale.table_name}` : 'Cuenta'}
+                              </span>
+                            )}
+                            {(sale.sale_items?.length ?? 0) === 0 && !isCancelled && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-red-50 text-red-600 text-[10px] font-semibold align-middle" title="Esta venta no tiene productos guardados">
+                                Sin productos
+                              </span>
+                            )}
+                          </td>
                           <td className="px-4 py-3">
                             <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${METHOD_COLORS[sale.payment_method]}`}>
                               {sale.payment_method === 'plataforma' ? (sale.platform_name ?? 'Plataforma') : METHOD_LABELS[sale.payment_method]}
