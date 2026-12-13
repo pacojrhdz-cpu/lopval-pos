@@ -44,10 +44,15 @@ export default function LigasInventario() {
 
   async function load() {
     setLoading(true)
-    const [{ data: groups }, { data: prods }] = await Promise.all([
-      supabase.from('modifier_groups').select('id, name, modifiers(*)').eq('branch_id', branchId).order('name'),
-      supabase.from('products').select('id, name').eq('branch_id', branchId).eq('active', true).order('name'),
+    // Los grupos de Pizza & Totó no tienen branch_id: la sucursal sale de los productos asignados
+    const [{ data: asg }, { data: prods }] = await Promise.all([
+      supabase.from('product_modifier_group_assignments').select('group_id, products!inner(branch_id)').eq('products.branch_id', branchId),
+      supabase.from('products').select('id, name, branch_id').in('branch_id', PT_BRANCHES).eq('active', true).order('name'),
     ])
+    const ids = [...new Set((asg ?? []).map(a => a.group_id))]
+    const { data: groups } = ids.length
+      ? await supabase.from('modifier_groups').select('id, name, modifiers(*)').in('id', ids).order('name')
+      : { data: [] }
     setProducts(prods ?? [])
     setRows((groups ?? []).flatMap(g => (g.modifiers ?? []).map(m => ({ ...m, groupName: g.name }))))
     setLoading(false)
@@ -156,14 +161,18 @@ export default function LigasInventario() {
                       <select disabled={off} value={r.recipe_product_id ?? ''} onChange={e => change(r.id, { recipe_product_id: e.target.value || null, recipe_ingredient_id: e.target.value ? null : r.recipe_ingredient_id })}
                         className="border border-gray-200 rounded-md px-2 py-1 w-44 bg-white">
                         <option value="">—</option>
-                        {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        {products.filter(p => p.branch_id === branchId || p.id === r.recipe_product_id).map(p => (
+                          <option key={p.id} value={p.id}>{p.name}{p.branch_id !== branchId ? ' (mismo nombre en esta sucursal)' : ''}</option>
+                        ))}
                       </select>
                     </td>
                     <td className="px-3 py-2">
                       <select disabled={off} value={r.recipe_product_ind_id ?? ''} onChange={e => change(r.id, { recipe_product_ind_id: e.target.value || null })}
                         className="border border-gray-200 rounded-md px-2 py-1 w-44 bg-white">
                         <option value="">—</option>
-                        {products.filter(p => /individual/i.test(p.name)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        {products.filter(p => /individual/i.test(p.name) && (p.branch_id === branchId || p.id === r.recipe_product_ind_id)).map(p => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
                       </select>
                     </td>
                     <td className="px-3 py-2">

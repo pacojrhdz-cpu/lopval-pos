@@ -43,10 +43,20 @@ declare
   clean  text;
 begin
   for m in
-    select mo.id, mo.name, g.name as gname, g.branch_id
+    -- La sucursal del grupo se toma de los productos a los que está asignado
+    -- (los grupos de Pizza & Totó no tienen branch_id). Si un grupo se comparte
+    -- entre sucursales, se liga con la primera; al vender se busca el producto
+    -- del mismo nombre en la sucursal de la venta.
+    select mo.id, mo.name, g.name as gname, gb.branch_id
     from modifiers mo
     join modifier_groups g on g.id = mo.group_id
-    where g.branch_id in ('aaaaaaaa-0000-0000-0000-000000000001',
+    join lateral (
+      select coalesce(g.branch_id, min(p.branch_id::text)::uuid) as branch_id
+      from product_modifier_group_assignments a
+      join products p on p.id = a.product_id
+      where a.group_id = g.id
+    ) gb on true
+    where gb.branch_id in ('aaaaaaaa-0000-0000-0000-000000000001',
                           'aaaaaaaa-0000-0000-0000-000000000003',
                           'aaaaaaaa-0000-0000-0000-000000000004')
       and coalesce(mo.link_status, '') <> 'manual'
@@ -116,10 +126,13 @@ begin
 
   return query
     select coalesce(mo.link_status, 'sin_revisar'), count(*)
-    from modifiers mo join modifier_groups g on g.id = mo.group_id
-    where g.branch_id in ('aaaaaaaa-0000-0000-0000-000000000001',
-                          'aaaaaaaa-0000-0000-0000-000000000003',
-                          'aaaaaaaa-0000-0000-0000-000000000004')
+    from modifiers mo
+    where exists (select 1 from product_modifier_group_assignments a
+                  join products p on p.id = a.product_id
+                  where a.group_id = mo.group_id
+                    and p.branch_id in ('aaaaaaaa-0000-0000-0000-000000000001',
+                                        'aaaaaaaa-0000-0000-0000-000000000003',
+                                        'aaaaaaaa-0000-0000-0000-000000000004'))
     group by 1 order by 1;
 end $$;
 
@@ -127,10 +140,18 @@ end $$;
 create or replace function public.inv_descontar_receta(
   p_branch uuid, p_product uuid, p_units numeric, p_sale uuid, p_note text)
 returns void language plpgsql security definer set search_path = public as $$
-declare r record;
+declare r record; v_prod uuid := p_product;
 begin
   if p_product is null or coalesce(p_units, 0) = 0 then return; end if;
-  for r in select ingredient_id, quantity from recipes where product_id = p_product loop
+  -- Grupos compartidos: usar el producto equivalente de la sucursal de la venta
+  if not exists (select 1 from products where id = p_product and branch_id = p_branch) then
+    select p2.id into v_prod
+    from products p1 join products p2 on inv_norm(p2.name) = inv_norm(p1.name)
+    where p1.id = p_product and p2.branch_id = p_branch
+    order by p2.active desc limit 1;
+    v_prod := coalesce(v_prod, p_product);
+  end if;
+  for r in select ingredient_id, quantity from recipes where product_id = v_prod loop
     perform inv_descontar_insumo(p_branch, r.ingredient_id, r.quantity * p_units, p_sale, p_note);
   end loop;
 end $$;
@@ -257,11 +278,4 @@ commit;
 select * from public.inv_autoligar_modificadores();
 
 -- Lista para revisar lo que no se ligó o tiene varias opciones:
--- select b.name sucursal, g.name grupo, m.name opcion, m.link_status,
---        p.name producto, pi.name individual, i.name insumo
--- from modifiers m join modifier_groups g on g.id = m.group_id join branches b on b.id = g.branch_id
--- left join products p on p.id = m.recipe_product_id
--- left join products pi on pi.id = m.recipe_product_ind_id
--- left join ingredients i on i.id = m.recipe_ingredient_id
--- where b.id in ('aaaaaaaa-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-000000000003','aaaaaaaa-0000-0000-0000-000000000004')
--- order by m.link_status, b.name, g.name, m.name;
+-- (más fácil: Admin → Ligas inventario)
