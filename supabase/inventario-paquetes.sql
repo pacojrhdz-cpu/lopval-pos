@@ -29,6 +29,15 @@ language sql immutable as $$
   select trim(regexp_replace(translate(lower(coalesce(t, '')), 'áéíóúüñ', 'aeiouun'), '\s+', ' ', 'g'))
 $$;
 
+-- ¿El nombre del producto y el de la opción se contienen uno al otro?
+-- Ignora acentos, mayúsculas y letras dobles (Pepperoni = Peperoni, Espaguetti = Espagueti).
+create or replace function public.inv_coincide(producto text, opcion text) returns boolean
+language sql immutable as $$
+  select length(b) >= 3 and (a like '%' || b || '%' or (length(a) >= 4 and b like '%' || a || '%'))
+  from (select regexp_replace(inv_norm(producto), '(.)\1+', '\1', 'g') a,
+               regexp_replace(regexp_replace(inv_norm(opcion), '^(pizza|pasta)\s+', ''), '(.)\1+', '\1', 'g') b) x
+$$;
+
 -- Liga los modificadores de Pizza & Totó que no tengan liga manual.
 -- Devuelve cuántos quedaron en cada estado.
 create or replace function public.inv_autoligar_modificadores()
@@ -63,6 +72,7 @@ begin
   loop
     clean := inv_norm(m.name);
     kind := case
+      when inv_norm(m.gname) ~ 'tipo de pasta'               then 'otro'   -- las recetas ya usan Pasta Mix
       when inv_norm(m.gname) ~ 'extra|adicional|agrega'      then 'extra'
       when inv_norm(m.gname) ~ 'bebida|refresco'             then 'bebida'
       when inv_norm(m.gname) ~ 'pasta|lasa|ensalada'         then 'pasta'
@@ -91,13 +101,13 @@ begin
     end if;
 
     -- Productos de la misma sucursal cuyo nombre contiene el de la opción
-    select array_agg(p.id order by length(p.name)) into cands
+    select array_agg(p.id order by (regexp_replace(inv_norm(p.name), '^(pizza|pasta|ensalada)\s+', '') = clean) desc, length(p.name)) into cands
     from products p
     left join categories c on c.id = p.category_id
     where p.branch_id = m.branch_id and p.active
       and coalesce(p.is_combo, false) = false
       and inv_norm(c.name) !~ 'paquete|promo|combo'
-      and inv_norm(p.name) like '%' || clean || '%'
+      and inv_coincide(p.name, clean)
       and inv_norm(p.name) !~ 'individual'
       and case kind
             when 'pizza'  then inv_norm(c.name) ~ 'pizza'
@@ -110,7 +120,7 @@ begin
       select array_agg(p.id order by length(p.name)) into cands_ind
       from products p
       where p.branch_id = m.branch_id and p.active
-        and inv_norm(p.name) like '%' || clean || '%'
+        and inv_coincide(p.name, clean)
         and inv_norm(p.name) ~ 'individual'
         and coalesce(p.is_combo, false) = false;
     end if;
